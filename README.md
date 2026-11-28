@@ -21,27 +21,33 @@ import (
 	"github.com/goldic/scope"
 )
 
-var requestID scope.Value
-
 func main() {
-	requestID.With("request-42", handle)
+	scope.With("request-42", handle)
 }
 
 func handle() {
-	id, _ := requestID.Get().(string)
+	id, _ := scope.Value().(string)
 	fmt.Println(id) // request-42
 }
 ```
 
-A `Value` is ready to use as declared. Use the same `Value` instance to bind and read a value.
+`scope.With` and `scope.Value` use the default scope for values of any type. Use `Key[T]` for an independent, typed binding. Its zero value is ready to use.
 
-- `With(value, fn)` runs `fn` synchronously. A nested `With` for the same `Value` shadows the outer binding until it exits. Bindings are released after normal return, panic, or `runtime.Goexit`.
-- `Get()` returns the nearest binding in the current goroutine, or `nil` outside a binding. A binding set to `nil` also returns `nil` and shadows any outer binding.
-- Multiple goroutines can share a `Value` and bind it independently. A newly started goroutine has its own bindings.
+```go
+var requestID scope.Key[string]
+
+requestID.With("request-42", func() {
+	fmt.Println(requestID.Value()) // request-42
+})
+```
+
+- `scope.With` and `Key.With` run `fn` synchronously. A nested binding for the same key shadows the outer binding until it exits. Bindings are released after normal return, panic, or `runtime.Goexit`.
+- `scope.Value` returns `nil` outside a binding. `Key[T].Value` returns the zero value of `T`. A bound zero value shadows any outer binding for that key.
+- Multiple goroutines can share a `Key` and bind it independently. A newly started goroutine has its own bindings.
 
 ## Implementation
 
-`With` reserves a reusable slot and calls a generated marker function. `Get` walks return addresses with `runtime.Callers` to find the nearest slot for that `Value`. The first 64 active bindings use one marker each. Additional slots use more markers, and the stack buffer grows as needed.
+A binding reserves a reusable slot and calls a generated marker function. Reading a scope walks return addresses with `runtime.Callers` to find its nearest slot. The first 64 active bindings use one marker each. Additional slots use more markers, and the stack buffer grows as needed.
 
 To regenerate the marker functions, run `go generate ./...`.
 

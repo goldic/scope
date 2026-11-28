@@ -6,10 +6,25 @@ import (
 	"sync"
 )
 
-// Value identifies a dynamically scoped value. Its zero value is ready to use.
-// Bindings belong to the address of the Value, so call With and Get on the same
-// instance. A Value can be shared by multiple goroutines.
-type Value struct {
+var defaultKey Key[any]
+
+// With runs fn synchronously with value bound to the default scope on the
+// current goroutine. A nested With temporarily replaces that scope's value.
+func With(value any, fn func()) {
+	defaultKey.With(value, fn)
+}
+
+// Value returns the nearest active value bound by [With] on the current
+// goroutine, or nil if there is no binding.
+func Value() any {
+	return defaultKey.Value()
+}
+
+// Key identifies an independent set of scoped bindings for values of type T.
+// Its zero value is ready to use. Bindings belong to the address of the Key,
+// so call With and Value on the same instance. A Key can be shared by multiple
+// goroutines.
+type Key[T any] struct {
 	key valueKey
 }
 
@@ -34,12 +49,12 @@ var bindings = struct {
 	freeExtra uint // First free extra slot, plus one.
 }{freeRoots: ^uint64(0) >> (64 - rootCount)}
 
-// With calls fn synchronously with value bound to v on the current goroutine.
+// With calls fn synchronously with value bound to k on the current goroutine.
 // A nested binding replaces the outer value for the duration of fn. The
 // binding is released when fn exits, including if it panics or calls
 // [runtime.Goexit].
-func (v *Value) With(value any, fn func()) {
-	slot := bind(&v.key, value)
+func (k *Key[T]) With(value T, fn func()) {
+	slot := bind(&k.key, value)
 	defer unbind(slot)
 	callRootMarker(slot, fn)
 }
@@ -78,9 +93,15 @@ func unbind(slot uint) {
 	bindings.Unlock()
 }
 
-// Get returns the nearest active binding of v on the current goroutine,
-// or nil if there is no binding. A binding set to nil shadows outer bindings.
-func (v *Value) Get() any {
+// Value returns the nearest active binding of k on the current goroutine,
+// or the zero value of T if there is no binding. A bound zero value shadows
+// outer bindings.
+func (k *Key[T]) Value() T {
+	value, _ := currentValue(&k.key).(T)
+	return value
+}
+
+func currentValue(key *valueKey) any {
 	var buffer [64]uintptr
 	pcs := buffer[:]
 	var slot uint
@@ -98,7 +119,7 @@ func (v *Value) Get() any {
 				slot = slot<<digitBits | uint(code-rootCount-1)
 			default:
 				bound := lookup(slot<<rootBits | uint(code-1))
-				if bound.key == &v.key {
+				if bound.key == key {
 					return bound.value
 				}
 				slot = 0

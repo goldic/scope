@@ -1,18 +1,17 @@
 // Package scope binds values for the duration of a synchronous call on the
 // current goroutine.
 //
-// Declare a [Value] for each value you want to make available to nested calls.
-// The zero value is ready to use. Call [Value.With] to bind a value while a
-// function runs, and [Value.Get] to read it from any call in that scope.
+// Use [With] to bind a value to the default scope while a function runs.
+// [Value] reads the value from any call in that scope.
 //
-//	var requestID scope.Value
-//	requestID.With("request-42", func() {
-//		fmt.Println(requestID.Get())
+//	scope.With("request-42", func() {
+//		fmt.Println(scope.Value())
 //	})
 //
-// A nested binding for the same Value takes precedence until its function
-// exits. Separate goroutines can bind the same Value independently. A new
-// goroutine starts without bindings from its parent.
+// Declare a [Key] with a type argument to keep a typed binding independent
+// of the default scope or of other keys. [Key.With] and
+// [Key.Value] work with that instance. A new goroutine starts without
+// bindings from its parent.
 //
 // Bindings are recorded using ordinary Go stack frames and read with
 // [runtime.Callers]. Looking up a value walks the current goroutine's stack.
