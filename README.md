@@ -10,7 +10,9 @@ Requires Go 1.24 or newer. [Go package reference](https://pkg.go.dev/github.com/
 go get github.com/goldic/scope
 ```
 
-## Usage
+## Examples
+
+### Package-level scope
 
 ```go
 package main
@@ -22,24 +24,55 @@ import (
 )
 
 func main() {
-	scope.With("request-42", handle)
+	scope.With(42, printValue)
 }
 
-func handle() {
-	id, _ := scope.Value().(string)
-	fmt.Println(id) // request-42
+func printValue() {
+	fmt.Println(scope.Value()) // 42
 }
 ```
 
-`scope.With` and `scope.Value` use the default scope for values of any type. Use `Key[T]` for an independent, typed binding. Its zero value is ready to use.
+### Request context and logger
+
+Use separate `Key[T]` variables to make the request context and logger available independently to helpers called on the same goroutine.
 
 ```go
-var requestID scope.Key[string]
+package main
 
-requestID.With("request-42", func() {
-	fmt.Println(requestID.Value()) // request-42
-})
+import (
+	"context"
+	"log/slog"
+
+	"github.com/goldic/scope"
+)
+
+var (
+	requestContext scope.Key[context.Context]
+	requestLogger  scope.Key[*slog.Logger]
+)
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	logger := slog.Default().With("request_id", "request-42")
+
+	requestContext.With(ctx, func() {
+		requestLogger.With(logger, handleRequest)
+	})
+}
+
+func handleRequest() {
+	ctx := requestContext.Value()
+	if ctx.Err() != nil {
+		return
+	}
+	requestLogger.Value().InfoContext(ctx, "handling request")
+}
 ```
+
+## Binding behavior
+
+`scope.With` and `scope.Value` use the default scope for values of any type. Each `Key[T]` has its own typed bindings. A key's zero value is ready to use.
 
 - `scope.With` and `Key.With` run `fn` synchronously. A nested binding for the same key shadows the outer binding until it exits. Bindings are released after normal return, panic, or `runtime.Goexit`.
 - `scope.Value` returns `nil` outside a binding. `Key[T].Value` returns the zero value of `T`. A bound zero value shadows any outer binding for that key.
