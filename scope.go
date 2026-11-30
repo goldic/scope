@@ -4,6 +4,7 @@ import (
 	"math/bits"
 	"runtime"
 	"sync"
+	"sync/atomic"
 )
 
 var defaultKey Key[any]
@@ -41,13 +42,21 @@ type extraSlot struct {
 	next uint // Next free extra slot, plus one. Zero marks the end of the list.
 }
 
+const fastRootCount = 16
+
+var fastRoots [fastRootCount]struct {
+	binding
+	busy atomic.Bool
+	_    [100]byte // Pad slots to 128 bytes on 64-bit systems to reduce false sharing.
+}
+
 var bindings = struct {
 	sync.Mutex
-	roots     [rootCount]binding
+	roots     [rootCount - fastRootCount]binding
 	freeRoots uint64
 	extra     []extraSlot
 	freeExtra uint // First free extra slot, plus one.
-}{freeRoots: ^uint64(0) >> (64 - rootCount)}
+}{freeRoots: 1<<(rootCount-fastRootCount) - 1}
 
 // With calls fn synchronously with value bound to k on the current goroutine.
 // A nested binding replaces the outer value for the duration of fn. The
@@ -56,18 +65,30 @@ var bindings = struct {
 func (k *Key[T]) With(value T, fn func()) {
 	slot := bind(&k.key, value)
 	defer unbind(slot)
+	if slot == 0 {
+		rootMarker0(0, fn)
+		return
+	}
 	callRootMarker(slot, fn)
 }
 
 func bind(key *valueKey, value any) uint {
-	bindings.Lock()
-	defer bindings.Unlock()
 	entry := binding{key: key, value: value}
+	for slot := range uint(fastRootCount) {
+		root := &fastRoots[slot]
+		if !root.busy.Load() && root.busy.CompareAndSwap(false, true) {
+			root.binding = entry
+			return slot
+		}
+	}
+
+	bindings.Lock()
 	if free := bindings.freeRoots; free != 0 {
-		slot := bits.TrailingZeros64(free)
+		index := bits.TrailingZeros64(free)
 		bindings.freeRoots = free & (free - 1)
-		bindings.roots[slot] = entry
-		return uint(slot)
+		bindings.roots[index] = entry
+		bindings.Unlock()
+		return fastRootCount + uint(index)
 	}
 	extra := uint(len(bindings.extra))
 	if bindings.freeExtra == 0 {
@@ -77,14 +98,23 @@ func bind(key *valueKey, value any) uint {
 		bindings.freeExtra = bindings.extra[extra].next
 		bindings.extra[extra] = extraSlot{binding: entry}
 	}
+	bindings.Unlock()
 	return rootCount + extra
 }
 
 func unbind(slot uint) {
+	if slot < fastRootCount {
+		root := &fastRoots[slot]
+		root.binding = binding{}
+		root.busy.Store(false)
+		return
+	}
+
 	bindings.Lock()
 	if slot < rootCount {
-		bindings.roots[slot] = binding{}
-		bindings.freeRoots |= uint64(1) << slot
+		index := slot - fastRootCount
+		bindings.roots[index] = binding{}
+		bindings.freeRoots |= uint64(1) << index
 	} else {
 		extra := slot - rootCount
 		bindings.extra[extra] = extraSlot{next: bindings.freeExtra}
@@ -134,9 +164,14 @@ func currentValue(key *valueKey) any {
 }
 
 func lookup(slot uint) (result binding) {
+	if slot < fastRootCount {
+		// Only the owning goroutine has this slot's marker on its stack.
+		return fastRoots[slot].binding
+	}
+
 	bindings.Lock()
 	if slot < rootCount {
-		result = bindings.roots[slot]
+		result = bindings.roots[slot-fastRootCount]
 	} else if extra := slot - rootCount; extra < uint(len(bindings.extra)) {
 		result = bindings.extra[extra].binding
 	}

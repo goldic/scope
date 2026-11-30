@@ -80,7 +80,7 @@ func handleRequest() {
 
 ## Implementation
 
-A binding reserves a reusable slot and calls a generated marker function. Reading a scope walks return addresses with `runtime.Callers` to find its nearest slot. The first 64 active bindings use one marker each. Additional slots use more markers, and the stack buffer grows as needed.
+A binding reserves a reusable slot and calls a generated marker function. Reading a scope walks return addresses with `runtime.Callers` to find its nearest slot. The 64 root slots use one marker each. The first 16 have independent atomic reservations, and a mutex protects the remaining slots. Overflow slots use more markers, and the stack buffer grows as needed.
 
 To regenerate the marker functions, run `go generate ./...`.
 
