@@ -8,11 +8,11 @@
 //		fmt.Println(scope.Value()) // 42
 //	})
 //
-// Use separate [Key] variables for independent typed bindings, such as a
+// Use separate [Var] instances for independent typed bindings, such as a
 // request context and its logger.
 //
-//	var requestContext scope.Key[context.Context]
-//	var requestLogger scope.Key[*slog.Logger]
+//	var requestContext scope.Var[context.Context]
+//	var requestLogger scope.Var[*slog.Logger]
 //
 //	func withRequest(ctx context.Context, logger *slog.Logger) {
 //		requestContext.With(ctx, func() {
@@ -27,7 +27,7 @@
 //		}
 //	}
 //
-// [Key.With] and [Key.Value] use the same key instance. A new goroutine starts
+// Call [Var.With] and [Var.Value] on the same instance. A new goroutine starts
 // without bindings from its parent.
 //
 // Bindings are recorded using ordinary Go stack frames and read with

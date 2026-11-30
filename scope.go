@@ -7,25 +7,25 @@ import (
 	"sync/atomic"
 )
 
-var defaultKey Key[any]
+var defaultVar Var[any]
 
 // With runs fn synchronously with value bound to the default scope on the
 // current goroutine. A nested With temporarily replaces that scope's value.
 func With(value any, fn func()) {
-	defaultKey.With(value, fn)
+	defaultVar.With(value, fn)
 }
 
 // Value returns the nearest active value bound by [With] on the current
 // goroutine, or nil if there is no binding.
 func Value() any {
-	return defaultKey.Value()
+	return defaultVar.Value()
 }
 
-// Key identifies an independent set of scoped bindings for values of type T.
-// Its zero value is ready to use. Bindings belong to the address of the Key,
-// so call With and Value on the same instance. A Key can be shared by multiple
-// goroutines.
-type Key[T any] struct {
+// Var is a goroutine-scoped variable for values of type T.
+// Its zero value is ready to use. Bindings belong to the address of the Var,
+// so call With and Value on the same instance. Multiple goroutines can use
+// the same Var independently.
+type Var[T any] struct {
 	key valueKey
 }
 
@@ -58,12 +58,12 @@ var bindings = struct {
 	freeExtra uint // First free extra slot, plus one.
 }{freeRoots: 1<<(rootCount-fastRootCount) - 1}
 
-// With calls fn synchronously with value bound to k on the current goroutine.
+// With calls fn synchronously with value bound to v on the current goroutine.
 // A nested binding replaces the outer value for the duration of fn. The
 // binding is released when fn exits, including if it panics or calls
 // [runtime.Goexit].
-func (k *Key[T]) With(value T, fn func()) {
-	slot := bind(&k.key, value)
+func (v *Var[T]) With(value T, fn func()) {
+	slot := bind(&v.key, value)
 	defer unbind(slot)
 	if slot == 0 {
 		rootMarker0(0, fn)
@@ -123,11 +123,11 @@ func unbind(slot uint) {
 	bindings.Unlock()
 }
 
-// Value returns the nearest active binding of k on the current goroutine,
+// Value returns the nearest active binding of v on the current goroutine,
 // or the zero value of T if there is no binding. A bound zero value shadows
 // outer bindings.
-func (k *Key[T]) Value() T {
-	value, _ := currentValue(&k.key).(T)
+func (v *Var[T]) Value() T {
+	value, _ := currentValue(&v.key).(T)
 	return value
 }
 

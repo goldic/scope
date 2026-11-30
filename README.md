@@ -34,7 +34,7 @@ func printValue() {
 
 ### Request context and logger
 
-Use separate `Key[T]` variables to make the request context and logger available independently to helpers called on the same goroutine.
+Use separate `Var[T]` instances to make the request context and logger available independently to helpers called on the same goroutine.
 
 ```go
 package main
@@ -47,8 +47,8 @@ import (
 )
 
 var (
-	requestContext scope.Key[context.Context]
-	requestLogger  scope.Key[*slog.Logger]
+	requestContext scope.Var[context.Context]
+	requestLogger  scope.Var[*slog.Logger]
 )
 
 func main() {
@@ -72,11 +72,11 @@ func handleRequest() {
 
 ## Binding behavior
 
-`scope.With` and `scope.Value` use the default scope for values of any type. Each `Key[T]` has its own typed bindings. A key's zero value is ready to use.
+`scope.With` and `scope.Value` use the default scope for values of any type. Each `Var[T]` has its own typed bindings. Its zero value is ready to use.
 
-- `scope.With` and `Key.With` run `fn` synchronously. A nested binding for the same key shadows the outer binding until it exits. Bindings are released after normal return, panic, or `runtime.Goexit`.
-- `scope.Value` returns `nil` outside a binding. `Key[T].Value` returns the zero value of `T`. A bound zero value shadows any outer binding for that key.
-- Multiple goroutines can share a `Key` and bind it independently. A newly started goroutine has its own bindings.
+- `scope.With` and `Var.With` run `fn` synchronously. A nested binding for the same variable shadows the outer binding until it exits. Bindings are released after normal return, panic, or `runtime.Goexit`.
+- `scope.Value` returns `nil` outside a binding. `Var[T].Value` returns the zero value of `T`. A bound zero value shadows any outer binding for that variable.
+- Multiple goroutines can share a `Var` and bind it independently. A newly started goroutine has its own bindings.
 
 ## Implementation
 
